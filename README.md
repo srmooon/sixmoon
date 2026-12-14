@@ -1,4 +1,16 @@
-# sixmoon
+# 🌙 sixmoon 4 is out: [sixmoon.org](https://sixmoon.org)
+
+[![sixmoon 4](https://raw.githubusercontent.com/srmooon/sixmoon4/HEAD/shots/en/home.png)](https://sixmoon.org)
+
+> **This page is the old sixmoon 1 and gets no more updates. Download the new one at https://sixmoon.org**
+>
+> - **English:** sixmoon 4 is faster and has a new launcher, cloud saves, a ranking and a mods store. Your sixmoon 1 saves are copied over the first time you open it. It needs an NVIDIA RTX card.
+> - **Português:** esta página é do sixmoon 1, que parou de receber atualizações. O sixmoon 4 é mais rápido e tem launcher novo, saves na nuvem, ranking e loja de mods. Os seus saves do sixmoon 1 são copiados na primeira vez que você abre. Precisa de uma placa NVIDIA RTX.
+> - **Español:** esta página es del sixmoon 1, que ya no recibe actualizaciones. sixmoon 4 es más rápido y tiene launcher nuevo, partidas en la nube, ranking y tienda de mods. Tus partidas del sixmoon 1 se copian la primera vez que lo abres. Necesita una tarjeta NVIDIA RTX.
+
+---
+
+# sixmoon 1 (old version)
 
 **sixmoon** is **srmoon**'s compatibility layer that runs Xbox Series games on PC, from your own dump. It runs the game's x64 code directly on the processor. In place of the console's system it brings its own versions of the libraries, translates the Xbox's Direct3D 12 to the PC's, and recompiles the console's shaders for the PC.
 
