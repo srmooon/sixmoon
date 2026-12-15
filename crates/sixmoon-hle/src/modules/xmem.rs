@@ -155,17 +155,56 @@ const TITLE_TOP_BITS: u32 = 37;
 /// is given back and the title's request is tried again.
 static TITLE_SPARE: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
 
-/// Reserves [`TITLE_SPARE`] (address space only); call it first thing.
+/// Address space kept free for the title's 32-bit allocations. Host graphics
+/// mappings can otherwise occupy the whole low 4 GiB before the title asks.
+static TITLE_32BIT_SPARE: std::sync::Mutex<usize> = std::sync::Mutex::new(0);
+
+/// Reserves address space for the title (address space only); call it first
+/// thing, before host graphics mappings are created.
 pub fn reserve_title_spare() {
-    const MEM_TOP_DOWN: u32 = 0x10_0000;
     let mb = std::env::var("SIXMOON_TITLE_SPARE_MB")
         .ok()
         .and_then(|v| v.trim().parse::<usize>().ok())
         .unwrap_or(8192);
+    let (lowest, highest) = address_range(0);
+    let at = reserve_address_space(mb, lowest, highest);
+    if mb != 0 && at.is_null() {
+        tracing::warn!(mb, error = %std::io::Error::last_os_error(), "title spare not reserved");
+    } else if !at.is_null() {
+        *TITLE_SPARE.lock().unwrap_or_else(|e| e.into_inner()) = at as usize;
+        tracing::info!(
+            mb,
+            at = format_args!("{at:p}"),
+            "address space kept for the title (SIXMOON_TITLE_SPARE_MB)"
+        );
+    }
+
+    let mb = std::env::var("SIXMOON_TITLE_SPARE_32BIT_MB")
+        .ok()
+        .and_then(|v| v.trim().parse::<usize>().ok())
+        .unwrap_or(512);
     if mb == 0 {
         return;
     }
-    let (lowest, highest) = address_range(0);
+    let (lowest, highest) = address_range(ADDRESS_32BIT);
+    let at = reserve_address_space(mb, lowest, highest);
+    if at.is_null() {
+        tracing::warn!(mb, error = %std::io::Error::last_os_error(), "32-bit title spare not reserved");
+        return;
+    }
+    *TITLE_32BIT_SPARE.lock().unwrap_or_else(|e| e.into_inner()) = at as usize;
+    tracing::info!(
+        mb,
+        at = format_args!("{at:p}"),
+        "32-bit address space kept free for the title (SIXMOON_TITLE_SPARE_32BIT_MB)"
+    );
+}
+
+fn reserve_address_space(mb: usize, lowest: usize, highest: usize) -> *mut c_void {
+    if mb == 0 {
+        return std::ptr::null_mut();
+    }
+    const MEM_TOP_DOWN: u32 = 0x10_0000;
     let mut requirements = MEM_ADDRESS_REQUIREMENTS {
         LowestStartingAddress: lowest as *mut c_void,
         HighestEndingAddress: highest as *mut c_void,
@@ -187,17 +226,23 @@ pub fn reserve_title_spare() {
             1,
         )
     };
-    if at.is_null() {
-        tracing::warn!(mb, error = %std::io::Error::last_os_error(), "title spare not reserved");
-        return;
-    }
-    *TITLE_SPARE.lock().unwrap_or_else(|e| e.into_inner()) = at as usize;
-    tracing::info!(mb, at = format_args!("{at:p}"), "address space kept for the title (SIXMOON_TITLE_SPARE_MB)");
+    at
 }
 
 /// Gives [`TITLE_SPARE`] back: whether there was one.
 fn release_title_spare() -> bool {
     let mut spare = TITLE_SPARE.lock().unwrap_or_else(|e| e.into_inner());
+    if *spare == 0 {
+        return false;
+    }
+    // SAFETY: our own reservation, nothing in it.
+    let freed = unsafe { VirtualFree(*spare as *mut c_void, 0, MEM_RELEASE) } != 0;
+    *spare = 0;
+    freed
+}
+
+fn release_title_32bit_spare() -> bool {
+    let mut spare = TITLE_32BIT_SPARE.lock().unwrap_or_else(|e| e.into_inner());
     if *spare == 0 {
         return false;
     }
@@ -352,7 +397,11 @@ pub extern "system" fn XMemVirtualAlloc(
     if at.is_null() && constrained {
         let error = std::io::Error::last_os_error();
         let (gap, runs) = largest_free_gap(lowest, highest);
-        let spare = release_title_spare();
+        let spare = if flags & ADDRESS_32BIT != 0 {
+            release_title_32bit_spare()
+        } else {
+            release_title_spare()
+        };
         if spare {
             at = allocate(kind);
         }
@@ -3904,6 +3953,23 @@ mod tests {
         }
         // 32-bit requests keep the low 4 GiB.
         assert_eq!(address_range(ADDRESS_32BIT), (0, u32::MAX as usize));
+    }
+
+    #[test]
+    fn title_32bit_spare_reserves_space_below_four_gib() {
+        let (lowest, highest) = address_range(ADDRESS_32BIT);
+        let spare = reserve_address_space(64, lowest, highest);
+        assert!(
+            !spare.is_null(),
+            "could not reserve 32-bit title address space"
+        );
+        let in_range = spare as usize >= lowest && spare as usize + 64 * MIB - 1 <= highest;
+        // SAFETY: this test owns the reservation.
+        assert_ne!(unsafe { VirtualFree(spare, 0, MEM_RELEASE) }, 0);
+        assert!(
+            in_range,
+            "spare {spare:p} is outside the 32-bit title range"
+        );
     }
 
     #[test]
